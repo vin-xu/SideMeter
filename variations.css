@@ -1,0 +1,32 @@
+.module {
+  --ink: #f2f6fc;
+  --muted: #aebbc7;
+  --line: #34404c;
+  --track: #283641;
+}
+[data-mode="basic"] .module {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px;
+  min-height: 53px; padding: 7px 12px;
+}
+.compact-heading, .compact-value, .secondary { display: inline-flex; align-items: center; gap: 5px; }
+.compact-heading { color: var(--accent); }
+.compact-heading h2 { font-size: calc(13 * var(--type-unit)); }
+.compact-value { flex: 1; gap: 9px; }
+.compact-value strong { font: 600 calc(24 * var(--type-unit))/1.1 Bahnschrift, "Segoe UI", sans-serif; white-space: nowrap; }
+.compact-value small { font: 500 calc(11 * var(--type-unit))/1.1 "Segoe UI", sans-serif; margin-left: 3px; color: var(--muted); }
+.secondary { color: var(--muted); font-size: calc(11 * var(--type-unit)); white-space: nowrap; }
+.secondary .icon { width: 13px; height: 13px; color: var(--accent); }
+
+/* Extended diagnostics sit on a common horizontal baseline. */
+[data-mode="advanced"] .module { display: flex; flex-direction: column; }
+.diagnostics { margin-top: auto; padding-top: 10px; min-height: 145px; font-variant-numeric: tabular-nums; }
+.diagnostics h3 { margin: 0 0 6px; border-top: 1px solid var(--line); padding-top: 8px; color: var(--accent); font-size: calc(12 * var(--type-unit)); letter-spacing: .06em; }
+.diagnostics dl { display: grid; margin: 0; gap: 3px; }
+.diagnostics dl div { display: flex; justify-content: space-between; gap: 5px; align-items: baseline; }
+.diagnostics dt, .diagnostics p { color: var(--muted); font-size: calc(11 * var(--type-unit)); }
+.diagnostics dd { margin: 0; color: var(--ink); font-size: calc(12 * var(--type-unit)); font-weight: 600; white-space: nowrap; }
+.diagnostics p { margin: 4px 0 0; font-size: calc(10 * var(--type-unit)); }
+.cores { display: flex; gap: 4px; margin: 0 0 6px; }
+.cores span { flex: 1; min-width: 0; text-align: center; }
+.cores b, .cores small { display: block; font: calc(10 * var(--type-unit))/1.4 Consolas, monospace; color: var(--muted); }
+.cores i { display: block; margin: 2px 0; height: 17px; background: linear-gradient(to top, var(--accent) var(--load), var(--track) var(--load)); }

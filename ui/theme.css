@@ -1,0 +1,49 @@
+/* Explicit colors keep device accents legible on light surfaces. Layout uses the shared styles. */
+:root[data-theme=light] {
+  color-scheme:light; color:#192c38; background:#e9eef1;
+  scrollbar-color:#93a6ad #edf2f4; --surface:#fff; --ink:#192c38; --muted:#465d69;
+  --line:#c6d3d8; --track:#dce5e9; --accent-ui:#006756;
+}
+[data-theme=light] .strip { background:#e9eef1; border-color:var(--line); }
+[data-theme=light] .module {
+  --ink:#192c38; --muted:#465d69; --line:#c6d3d8; --track:#dce5e9;
+  background:linear-gradient(145deg,color-mix(in srgb,var(--accent) 6%,white),white 68%);
+  border-color:color-mix(in srgb,var(--accent) 24%,#c9d3d8); color:var(--ink);
+}
+[data-theme=light] .cpu { --accent:#006856; }
+[data-theme=light] .gpu { --accent:#65419a; }
+[data-theme=light] .ram { --accent:#215f93; }
+[data-theme=light] .disk { --accent:#894b10; }
+[data-theme=light] .net { --accent:#096c78; }
+[data-theme=light] :is(.bar-tools,#system-page,#editor,#profile-panel) { background:#f5f8f9; border-color:var(--line); color:var(--ink); }
+[data-theme=light] :is(.bar-title .brand,#uptime-value,.diagnostics dd,.val,.number) { color:var(--ink); }
+[data-theme=light] .brand svg { stroke:var(--accent-ui); }
+[data-theme=light] :is(.key,.device,.unit,.total,.drive-name,.secondary,.uptime,.edit-foot,#profile-status,#profile-list,.width-setting) { color:var(--muted); }
+[data-theme=light] :is(.uptime,.switches,.edit-tabs,.edit-foot,.type-settings,.system-groups,.details,.drive-status,.device) { border-color:var(--line); }
+[data-theme=light] .module :is(.rotor,.meta) { color:var(--ink); }
+[data-theme=light] .module .meta { background:color-mix(in srgb,var(--accent) 8%,#fff); }
+[data-theme=light] :is(.module,#drive-detail) :is([data-field$="Temp"],[data-field$="Fan"],[data-field="hotspot"]) { color:var(--thermal-color,#203947); }
+[data-theme=light] .module .number small { color:var(--accent); }
+[data-theme=light] .module .rate-list .unit { color:var(--muted); }
+[data-theme=light] .meter { background:var(--track); }
+[data-theme=light] .meter span { background:linear-gradient(90deg,#3c75ab,#28798c); }
+[data-theme=light] .module .spark { background-image:linear-gradient(#7b8d9f16 1px,transparent 1px),linear-gradient(90deg,#7b8d9f16 1px,transparent 1px); }
+[data-theme=light] :is(.more-disk,#drive-detail header) { color:#84450c; }
+[data-theme=light] #drive-detail { background:#fffaf1; border-color:#ccb991; }
+[data-theme=light] #drive-detail dt { color:var(--muted); }
+[data-theme=light] .splitter::after { background:#93a4ac; }
+[data-theme=light] .splitter:is(:hover,:focus-visible)::after { background:var(--accent-ui); }
+[data-theme=light] .strip.stable-rows .module-row:not(.fitted) > .module { scrollbar-color:#a4b6bd transparent; }
+[data-theme=light] .strip.stable-rows .module-row.fitted > .module::-webkit-scrollbar-thumb { background:#9baeb7; }
+[data-theme=light] :is(.bar-tools,#system-page,#profile-panel,#editor) button,
+[data-theme=light] :is(#profile-name,#editor #type-color,.controls) { background:var(--surface); color:var(--ink); border-color:#aebabf; }
+[data-theme=light] :is(.bar-tools,#system-page,#profile-panel,#editor) button:hover:enabled { background:#e3eeed; color:#133e38; }
+[data-theme=light] :is(.bar-tools,#system-page,#profile-panel,#editor) button:is([aria-pressed=true],[aria-expanded=true]),
+[data-theme=light] :is(#profile-toggle.selected-profile,#profile-panel #profile-copy,#editor #edit-done) { color:#054c40; background:#d6eee7; border-color:#80ad9e; }
+[data-theme=light] .edit-head h2 { color:var(--ink); }
+[data-theme=light] .module-option { background:#fff; border-color:var(--line); }
+[data-theme=light] #editor .swatches button { background:var(--swatch); border-color:#b5c3c9; }
+[data-theme=light] #editor .swatches button[aria-pressed=true] { outline-color:#295861; }
+[data-theme=light] #system-page .exit-app { color:#853d40; border-color:#c8a6a8; }
+[data-theme=light] :is(button,input,.splitter):focus-visible { outline:2px solid #006756; outline-offset:1px; }
+[data-theme=light] #save-error { color:#883e08; }

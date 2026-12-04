@@ -1,0 +1,10 @@
+  <svg xmlns="http://www.w3.org/2000/svg" >
+    <defs>
+      <symbol id="chip" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></symbol>
+      <symbol id="card" viewBox="0 0 24 24"><path d="M2 4v14m0-12h19v11H2m4 0v3h6v-3"/><circle cx="15" cy="11.5" r="3"/><path d="M5 10h4m-4 3h3"/></symbol>
+      <symbol id="memory" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="11" rx="2"/><path d="M6 10v3m4-3v3m4-3v3m4-3v3M5 17v2m4-2v2m4-2v2m4-2v2"/></symbol>
+      <symbol id="drive" viewBox="0 0 24 24"><path d="m3 13 3-8h12l3 8"/><rect x="3" y="13" width="18" height="6" rx="2"/><path d="M6 16h2m8 0h2"/></symbol>
+      <symbol id="network" viewBox="0 0 24 24"><path d="M3 8h16m-4-4 4 4-4 4M21 16H5m4-4-4 4 4 4"/></symbol>
+      <symbol id="fan" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path id="blade" d="M10.3 10.8C6 9 6 4 10.8 3c2.6-.5 4.8.3 5.6 1.2-2.4.7-3.4 2.8-3.3 5.9"/><use href="#blade" transform="rotate(120 12 12)"/><use href="#blade" transform="rotate(240 12 12)"/></symbol>
+    </defs>
+  </svg>

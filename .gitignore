@@ -1,0 +1,6 @@
+/.deps/
+/build/
+/dist/
+Data/
+SideMeter.storage
+*.mp4
