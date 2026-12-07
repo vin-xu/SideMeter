@@ -147,7 +147,10 @@ namespace Neon {
         void SelectDisk(string key) {
             settings.Disk=key; sensors.PreferredDisk=key; Save();
         }
-        void SetReserve(bool value) { settings.Reserve=value; Save(); Position(); }
+        void SetReserve(bool value) {
+            if(settings.Reserve==value) dock.InvalidateRegistration();
+            settings.Reserve=value; Save(); Position();
+        }
         void SetTheme(string theme) {
             if(theme!="dark" && theme!="light") return;
             if(settings.Theme!=theme) {settings.Theme=theme;Save();}
@@ -432,12 +435,16 @@ namespace Neon {
             if(dock==null || closing) return;
             if((m.Msg==0x0219 && m.WParam.ToInt32()==7) || (m.Msg==0x0218 && m.WParam.ToInt32()==18))
                 sensors.DevicesChanged();
-            if(m.Msg==dock.TaskbarCreated) { dock.ShellRestarted();QueueLayout(); }
+            if(m.Msg==dock.TaskbarCreated) { dock.InvalidateRegistration();QueueLayout(); }
             if((m.Msg==dock.Message && m.WParam.ToInt32()==1) || m.Msg==0x007e || m.Msg==0x02e0) QueueLayout();
             if(m.Msg==0x0047) { dock.Notify(9); TryWeb(()=>controller.NotifyParentWindowPositionChanged()); }
             if(m.Msg==6) dock.Notify(6);
         }
         protected override void OnResize(EventArgs e) { base.OnResize(e); TryWeb(()=>controller.Bounds=ClientRectangle); }
+        protected override void OnHandleDestroyed(EventArgs e) {
+            if(dock!=null) { dock.Unregister(); dock.InvalidateRegistration(); }
+            base.OnHandleDestroyed(e);
+        }
         bool closedSampler;
         protected override async void OnFormClosing(FormClosingEventArgs e) {
             if(closing && !closedSampler) {e.Cancel=true;return;}

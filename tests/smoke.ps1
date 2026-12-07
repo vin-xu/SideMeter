@@ -31,6 +31,9 @@ try {
     & $compiler /nologo /codepage:65001 /target:exe "/out:$activation" /reference:System.Web.Extensions.dll (Join-Path $root 'src\SensorPlatform.cs') (Join-Path $root 'src\SensorConnection.cs') (Join-Path $PSScriptRoot 'Activation.cs')
     if($LASTEXITCODE){throw 'Cannot compile activation test.'}
     Invoke-TestProcess $activation @()
+    $windowProfile=[IO.Directory]::CreateDirectory((Join-Path $work 'window-profile')).FullName
+    [IO.File]::WriteAllText((Join-Path $windowProfile 'settings.json'),'{"Mode":"pro","Reserve":false}')
+    Invoke-TestProcess $hostExe @($copy,$windowProfile,'workarea')
     $languageProfile=[IO.Directory]::CreateDirectory((Join-Path $work 'language-profile')).FullName
     Invoke-TestProcess $hostExe @($copy,$languageProfile,'languages')
     Invoke-TestProcess $hostExe @($copy,$languageProfile,'language-restart')
