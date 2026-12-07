@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -20,6 +21,13 @@ namespace Neon {
             catch(ManagementException) {} catch(UnauthorizedAccessException) {} catch(COMException) {}
             return new List<Sample>();
         }
+        static string[] CounterInstances() {
+            string[] names=null;
+            Telemetry.Try(()=>names=new PerformanceCounterCategory("PhysicalDisk").GetInstanceNames());
+            if(names!=null && names.Any(n=>n.Length>0 && Char.IsDigit(n[0]))) return names;
+            return OptionalQuery(@"root\cimv2","SELECT Name FROM Win32_PerfRawData_PerfDisk_PhysicalDisk")
+                .Select(p=>Convert.ToString(p["Name"])).ToArray();
+        }
         static string BusName(object type) {
             switch(Convert.ToString(type)) {
                 case "1": return "SCSI"; case "3": return "ATA"; case "7": return "USB";
@@ -33,9 +41,9 @@ namespace Neon {
             const string storage=@"root\Microsoft\Windows\Storage", cim=@"root\cimv2";
             var drives=OptionalQuery(storage,"SELECT ObjectId,Number,FriendlyName,SerialNumber,UniqueId,BusType,Size,AllocatedSize,IsBoot FROM MSFT_Disk");
             var parts=OptionalQuery(storage,"SELECT DiskNumber,DriveLetter FROM MSFT_Partition");
-            var instances=OptionalQuery(cim,"SELECT Name FROM Win32_PerfRawData_PerfDisk_PhysicalDisk");
             var media=OptionalQuery(storage,"SELECT FriendlyName,SerialNumber,MediaType FROM MSFT_PhysicalDisk");
             var models=OptionalQuery(cim,"SELECT Index,Model,Size,FirmwareRevision,PNPDeviceID FROM Win32_DiskDrive");
+            var instances=CounterInstances();
             if(drives.Count==0) foreach(var model in models) {
                 drives.Add(new Sample {{"Number",model["Index"]},{"FriendlyName",model["Model"]},{"SerialNumber",null},
                     {"UniqueId",model["PNPDeviceID"]},{"BusType",null},{"Size",model["Size"]},{"AllocatedSize",null},{"IsBoot",null}});
@@ -64,7 +72,7 @@ namespace Neon {
                 disk.Boot=Convert.ToBoolean(row["IsBoot"]);
                 disk.Letters=parts.Where(p=>Convert.ToString(p["DiskNumber"])==disk.Number)
                     .Select(p=>Convert.ToString(p["DriveLetter"])).Where(l=>l.Length==1 && char.IsLetter(l[0])).Distinct().ToArray();
-                disk.Instance=instances.Select(p=>Convert.ToString(p["Name"])).FirstOrDefault(n=>n.Split(' ')[0]==disk.Number);
+                disk.Instance=instances.FirstOrDefault(n=>n.Split(' ')[0]==disk.Number);
                 if(disk.Letters.Length==0 && disk.Instance!=null) disk.Letters=disk.Instance.Split(' ')
                     .Where(token=>token.Length==2 && Char.IsLetter(token[0]) && token[1]==':').Select(token=>token.Substring(0,1)).ToArray();
                 if(row["IsBoot"]==null) disk.Boot=disk.Letters.Any(l=>Environment.SystemDirectory.StartsWith(l+":",StringComparison.OrdinalIgnoreCase));
@@ -80,16 +88,21 @@ namespace Neon {
             var unique=Convert.ToString(row["UniqueId"]).Trim();
             return unique.Length>0?unique:Convert.ToString(row["FriendlyName"]).Trim()+"|"+Convert.ToString(row["SerialNumber"]).Trim();
         }
-        public void Capacity(Sample d) {
+        public bool SameVolumes(Disk other) {
+            return other!=null && Key==other.Key && Number==other.Number && Letters.SequenceEqual(other.Letters,StringComparer.OrdinalIgnoreCase);
+        }
+        public void Describe(Sample d) {
             d["disk"]=Name; d["diskNumber"]=Number; d["diskBus"]=Bus; d["firmware"]=Firmware;
             if(Size.HasValue) {
                 d["diskTotal"]=Size.Value;
                 if(Allocated.HasValue) d["diskUnallocated"]=Math.Max(0,Size.Value-Allocated.Value);
             }
             d["systemDisk"]=Boot?"是":"否";d["diskType"]=Media;
+            if(Letters.Length>0) d["volumes"]=String.Join(" / ",Letters.Select(x=>x+":"));
+        }
+        public void Capacity(Sample d) {
             if(Bus=="NVMe") Link(d);
             if(Letters.Length==0) return;
-            d["volumes"]=String.Join(" / ",Letters.Select(x=>x+":"));
             double total=0,free=0;
             foreach(var letter in Letters) {
                 var volume=new DriveInfo(letter);

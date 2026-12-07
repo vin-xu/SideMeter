@@ -8,8 +8,10 @@ using System.Threading.Tasks;
 namespace Neon {
     using Sample=Dictionary<string,object>;
     sealed class Telemetry : IDisposable {
+        const ulong InventoryIntervalMs=120000, FirstDiskRetryMs=5000, MaxDiskRetryMs=30000;
         volatile HardwareInventory inventory=new HardwareInventory();
-        public Disk[] Disks { get { return inventory.Disks; } }
+        volatile Disk[] disks=new Disk[0];
+        public Disk[] Disks { get { return disks; } }
         public volatile string PreferredDisk;
         public volatile bool QueryFeatureLevel;
         readonly Nvidia gpu=new Nvidia();
@@ -18,14 +20,17 @@ namespace Neon {
         readonly CpuTimes cpu=new CpuTimes();
         readonly PeakWindow diskPeaks=new PeakWindow();
         string[] processorInstances;
-        Counters pdh;
+        Counters pdh, diskCounters;
         Task<HardwareInventory> scan;
+        Task<Disk[]> diskInventory;
         Task<Sample> diskScan;
         Disk selected, pendingDisk;
         Sample diskDetails=new Sample();
-        ulong nextScan, lastScan, nextDisk;
+        ulong nextScan, lastDeviceChange, nextDisk;
         int deviceChange;
         string diskLayout="";
+        ulong nextDiskInventory, retryDisksAt, retryDelay=FirstDiskRetryMs;
+        bool refreshInventory, refreshDisks, incompleteDisks, missingRates;
         public Telemetry(string diskKey) { PreferredDisk=diskKey; }
 
         internal static void Try(Action read) {
@@ -38,11 +43,16 @@ namespace Neon {
         public void DevicesChanged() { Interlocked.Exchange(ref deviceChange,1); }
         public void WaitForInventory(int milliseconds) {
             // Used only by the one-shot probe. Live samples never wait on a WMI provider.
-            var pending=scan;
-            if(pending!=null) Try(()=>pending.Wait(milliseconds));
+            var pending=new Task[]{scan,diskInventory}.Where(t=>t!=null).ToArray();
+            Try(()=>Task.WaitAll(pending,milliseconds));
         }
         static string DriverKey(Sample row) { return row["PNPDeviceID"]+"|"+row["DriverVersion"]; }
         void UpdateInventory(ulong now) {
+            if(now-lastDeviceChange>=2000 && Interlocked.Exchange(ref deviceChange,0)!=0) {
+                lastDeviceChange=now;
+                refreshInventory=refreshDisks=true;
+                vendor.ReleaseGraphics();
+            }
             if(scan!=null && scan.IsCompleted) {
                 var completed=scan;
                 scan=null;
@@ -52,22 +62,48 @@ namespace Neon {
                         vendor.ReleaseGraphics();
                     inventory=next;
                     net.Invalidate();
-                    string layout=String.Join(";",next.Disks.Select(x=>x.Key+"|"+x.Instance));
-                    if(diskLayout!=layout) { diskLayout=layout; ResetCounters(); }
                 });
-                nextScan=now+(Disks.Length==0?30000UL:120000UL);
+                nextScan=now+InventoryIntervalMs;
             }
-            if(scan==null && (now>=nextScan || (Volatile.Read(ref deviceChange)!=0 && now-lastScan>=2000))) {
-                if(Interlocked.Exchange(ref deviceChange,0)!=0) vendor.ReleaseGraphics();
-                lastScan=now;
+            if(scan==null && (refreshInventory || now>=nextScan)) {
+                refreshInventory=false;
                 scan=Task.Run(()=>HardwareInventory.Discover());
             }
         }
-        void ResetCounters() {
-            if(pdh!=null) pdh.Dispose();
-            pdh=null; diskPeaks.Clear();
+        void UpdateDiskInventory(ulong now) {
+            if(diskInventory!=null && diskInventory.IsCompleted) {
+                var completed=diskInventory;
+                diskInventory=null;
+                Disk[] found=new Disk[0];
+                Try(()=>found=completed.GetAwaiter().GetResult());
+                ApplyDisks(found);
+                nextDiskInventory=now+InventoryIntervalMs;
+                retryDisksAt=now+retryDelay;
+            }
+            if(diskInventory!=null) return;
+            bool retry=(incompleteDisks || missingRates) && now>=retryDisksAt;
+            if(!refreshDisks && now<nextDiskInventory && !retry) return;
+            retryDelay=retry && !refreshDisks && now<nextDiskInventory ? Math.Min(MaxDiskRetryMs,retryDelay*2) : FirstDiskRetryMs;
+            refreshDisks=false;
+            diskInventory=Task.Run(()=>Disk.Discover());
         }
-        void Configure(Disk disk) {
+        void ApplyDisks(Disk[] found) {
+            incompleteDisks=found.Length==0 || found.Any(d=>d.Instance==null);
+            foreach(var disk in found.Where(d=>d.Instance==null)) {
+                // Keep a working binding only while inventory independently confirms the same device and volumes.
+                var previous=disks.FirstOrDefault(disk.SameVolumes);
+                if(previous!=null) disk.Instance=previous.Instance;
+            }
+            string layout=String.Join(";",found.Select(d=>d.Key+"|"+d.Number+"|"+d.Instance));
+            if(layout!=diskLayout || missingRates) ResetDiskCounters();
+            diskLayout=layout;
+            disks=found;
+        }
+        void ResetDiskCounters() {
+            if(diskCounters!=null) diskCounters.Dispose();
+            diskCounters=null; diskPeaks.Clear();
+        }
+        void ConfigureSystem() {
             pdh=new Counters();
             pdh.Add("cpuLoad",@"\Processor Information(_Total)\% Processor Time");
             pdh.Add("cpuMHz",@"\Processor Information(_Total)\Processor Frequency");
@@ -76,16 +112,19 @@ namespace Neon {
             foreach(var entry in new[]{new[]{"ramModified","Modified Page List Bytes"},new[]{"ramFreeZero","Free & Zero Page List Bytes"},
                 new[]{"standbyCore","Standby Cache Core Bytes"},new[]{"standbyNormal","Standby Cache Normal Priority Bytes"},new[]{"standbyLow","Standby Cache Reserve Bytes"}})
                 pdh.Add(entry[0],@"\Memory\"+entry[1]);
-            foreach(var drive in Disks.Where(x=>x.Instance!=null))
-                pdh.Add("idle"+drive.Number,@"\PhysicalDisk("+drive.Instance+@")\% Idle Time");
             pdh.AddProcessors(processorInstances);
+        }
+        void ConfigureDisk(Disk disk) {
+            diskCounters=new Counters();
+            foreach(var drive in Disks.Where(x=>x.Instance!=null))
+                diskCounters.Add("idle"+drive.Number,@"\PhysicalDisk("+drive.Instance+@")\% Idle Time");
             if(disk==null || disk.Instance==null) return;
             string prefix=@"\PhysicalDisk("+disk.Instance+@")\";
-            pdh.Add("diskRead",prefix+"Disk Read Bytes/sec");
-            pdh.Add("diskWrite",prefix+"Disk Write Bytes/sec");
-            pdh.Add("responseSeconds",prefix+"Avg. Disk sec/Transfer");
-            pdh.Add("readQueue",prefix+"Avg. Disk Read Queue Length");
-            pdh.Add("writeQueue",prefix+"Avg. Disk Write Queue Length");
+            diskCounters.Add("diskRead",prefix+"Disk Read Bytes/sec");
+            diskCounters.Add("diskWrite",prefix+"Disk Write Bytes/sec");
+            diskCounters.Add("responseSeconds",prefix+"Avg. Disk sec/Transfer");
+            diskCounters.Add("readQueue",prefix+"Avg. Disk Read Queue Length");
+            diskCounters.Add("writeQueue",prefix+"Avg. Disk Write Queue Length");
         }
         void UpdateDisk(ulong now, Disk disk) {
             if(diskScan!=null && diskScan.IsCompleted) {
@@ -93,7 +132,7 @@ namespace Neon {
                 diskScan=null;
                 Try(()=>{
                     var details=completed.GetAwaiter().GetResult();
-                    if(disk!=null && pendingDisk.Key==disk.Key && pendingDisk.Number==disk.Number)
+                    if(pendingDisk.SameVolumes(disk))
                         diskDetails=details;
                 });
             }
@@ -109,21 +148,26 @@ namespace Neon {
         public Sample Read() {
             ulong now=WindowsMetrics.GetTickCount64();
             UpdateInventory(now);
+            UpdateDiskInventory(now);
             var disks=Disks;
             string preferred=PreferredDisk;
             var pick=disks.FirstOrDefault(drive=>drive.Key==preferred) ?? disks.FirstOrDefault(drive=>drive.Boot) ?? disks.FirstOrDefault();
-            if((selected==null?null:selected.Key)!=(pick==null?null:pick.Key) ||
-               (selected!=null && pick!=null && (selected.Instance!=pick.Instance || selected.Number!=pick.Number))) {
-                ResetCounters(); diskDetails.Clear(); nextDisk=0;
+            if(pick==null ? selected!=null : !pick.SameVolumes(selected)) {
+                ResetDiskCounters(); diskDetails.Clear(); nextDisk=0;
             }
             selected=pick;
-            if(pdh==null) Configure(pick);
+            if(pdh==null) ConfigureSystem();
+            if(diskCounters==null) ConfigureDisk(pick);
             UpdateDisk(now,pick);
             var d=new Sample(inventory.Details);
             foreach(var detail in diskDetails) d[detail.Key]=detail.Value;
+            if(pick!=null) pick.Describe(d);
             d["stamp"]=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             d["chosenDisk"]=pick==null?"":pick.Key;
             Try(()=>pdh.Read(d)); cpu.Read(d);
+            Try(()=>diskCounters.Read(d));
+            missingRates=pick!=null && !(d.ContainsKey("diskRead") && d.ContainsKey("diskWrite"));
+            if(!missingRates && !incompleteDisks) { retryDelay=FirstDiskRetryMs; retryDisksAt=now+retryDelay; }
             WindowsMetrics.Ram(d);
             Try(()=>net.Read(d,inventory.PhysicalNics));
             Try(()=>gpu.Read(d));
@@ -160,7 +204,7 @@ namespace Neon {
             if(d.ContainsKey("diskRead") && d.ContainsKey("diskWrite"))
                 diskPeaks.Record(d,(double)d["diskRead"],(double)d["diskWrite"],"diskReadPeak","diskWritePeak");
             if(selected!=null) {
-                d["diskReadTotal"]=pdh.TotalGB("diskRead"); d["diskWriteTotal"]=pdh.TotalGB("diskWrite");
+                d["diskReadTotal"]=diskCounters.TotalGB("diskRead"); d["diskWriteTotal"]=diskCounters.TotalGB("diskWrite");
                 if(inventory.PageFiles!=null && selected.Letters.Length!=0)
                     d["pagefile"]=inventory.PageFiles.Any(p=>selected.Letters.Any(l=>p.StartsWith(l+":",StringComparison.OrdinalIgnoreCase)))?"是":"否";
             }
@@ -169,6 +213,10 @@ namespace Neon {
             if(d.ContainsKey("standbyCore") && d.ContainsKey("standbyNormal") && d.ContainsKey("standbyLow"))
                 d["standby"]=(Convert.ToDouble(d["standbyCore"])+Convert.ToDouble(d["standbyNormal"])+Convert.ToDouble(d["standbyLow"]))/1073741824;
         }
-        public void Dispose() { ResetCounters(); vendor.Dispose(); gpu.Dispose(); }
+        public void Dispose() {
+            ResetDiskCounters();
+            if(pdh!=null) pdh.Dispose();
+            vendor.Dispose(); gpu.Dispose();
+        }
     }
 }

@@ -64,7 +64,7 @@ function renderSystem() {
     systemOptions.append(path,help);
   } else if(systemGroup==='about') {
     const credit=document.createElement('p');
-    credit.textContent='SideMeter 1.0.1 · Vincent Xu · MIT';
+    credit.textContent='SideMeter 1.0.2 · Vincent Xu · MIT';
     option('官方仓库','repository');
     systemOptions.append(credit);
   } else if(systemGroup==='language') {

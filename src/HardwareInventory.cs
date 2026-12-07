@@ -8,7 +8,6 @@ namespace Neon {
 
     // Construct on one background worker; publish the completed snapshot to the sampler.
     sealed class HardwareInventory {
-        public Disk[] Disks = new Disk[0];
         public List<Sample> Drivers = new List<Sample>();
         public HashSet<string> PhysicalNics = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         public readonly Sample Details = new Sample();
@@ -16,7 +15,6 @@ namespace Neon {
 
         public static HardwareInventory Discover() {
             var info = new HardwareInventory();
-            Telemetry.Try(() => info.Disks = Disk.Discover());
             Telemetry.Try(() => info.PhysicalNics = new HashSet<string>(
                 WindowsMetrics.Query(@"root\StandardCimv2","SELECT InterfaceGuid FROM MSFT_NetAdapter WHERE HardwareInterface=True")
                     .Select(p=>Convert.ToString(p["InterfaceGuid"])), StringComparer.OrdinalIgnoreCase));

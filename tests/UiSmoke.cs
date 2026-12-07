@@ -30,13 +30,15 @@ internal static class UiSmoke {
         if(args[2]!="previous-save") {
             var storage=program.GetField("Storage",BindingFlags.Static|BindingFlags.NonPublic);
             var isolated=Activator.CreateInstance(storage.FieldType,BindingFlags.Instance|BindingFlags.NonPublic,null,
-                new object[]{Path.Combine(folder,"app"),Path.Combine(folder,"roaming"),Path.Combine(folder,"local"),Path.Combine(folder,"temp")},null);
+                new object[]{Path.Combine(folder,"app"),Path.Combine(folder,"roaming"),Path.Combine(folder,"temp")},null);
             storage.SetValue(null,isolated);
             if(args[2]=="upgrade") {
                 folder=(string)storage.FieldType.GetMethod("Open",BindingFlags.NonPublic|BindingFlags.Instance).Invoke(isolated,null);
                 program.GetField("Folder").SetValue(null,folder);
             }
         }
+        if(args[2]=="duplicate-launch")
+            return (int)app.EntryPoint.Invoke(null,new object[]{new string[0]});
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         var type=app.GetType("Neon.Bar",true);
@@ -54,6 +56,11 @@ internal static class UiSmoke {
                     await Until("typeof library !== 'undefined' && library && latest.stamp && latest.ramTotal > 0");
                     if(args[2]=="languages" || args[2]=="language-restart") {
                         await CheckLanguages(bar,args[2]=="language-restart");
+                        status=0;bar.Close();return;
+                    }
+                    if(args[2]=="workarea") {
+                        await CheckWorkArea(bar);
+                        await CheckDiskSelection(bar);
                         status=0;bar.Close();return;
                     }
                     if(args[2]=="startup" || args[2]=="create") {
@@ -86,7 +93,7 @@ internal static class UiSmoke {
                         await Until("currentProfile()?.name==='Upgrade portrait'");
                         await Script("setSystemPage(true)");
                         await Until("systemState && systemState.reserve===false");
-                        Console.WriteLine("Legacy settings and named profile verified.");
+                        Console.WriteLine("Previous-release settings and named profile verified.");
                         status=0;bar.Close();return;
                     }
                     while(GetModuleHandle("NeonMetrics.dll")==IntPtr.Zero && clock.Elapsed.TotalSeconds<30) await Task.Delay(100);
@@ -185,6 +192,77 @@ internal static class UiSmoke {
     }
 
     static Task<string> Script(string source) { return view.ExecuteScriptAsync(source); }
+    static async Task CheckDiskSelection(Form bar) {
+        await Script("systemPage.querySelector('[data-group=disk]').click()");
+        await Until("systemOptions.querySelector('button[data-command=\"disk:\"]')");
+        var sampler=bar.GetType().GetField("sensors",Fields).GetValue(bar);
+        var inventory=sampler.GetType().GetProperty("Disks");
+        var clock=Stopwatch.StartNew();
+        while(((Array)inventory.GetValue(sampler,null)).Length==0 && clock.ElapsedMilliseconds<15000) await Task.Delay(100);
+        if(((Array)inventory.GetValue(sampler,null)).Length<2) {
+            Console.WriteLine("Fewer than two physical disks; skipping the multi-disk menu check.");
+            return;
+        }
+        await Until("systemState.disks.length>=2 && systemOptions.children.length>=3");
+        var keys=json.Deserialize<string[]>(await Script("systemState.disks.map(d=>d.key)")).Take(2).ToArray();
+        foreach(string key in new[]{keys[0],keys[1],keys[0]}) {
+            await Script("[...systemOptions.children].find(b=>b.dataset.command==="+json.Serialize("disk:"+key)+").click()");
+            await Until("systemState.disk==="+json.Serialize(key)+" && latest.chosenDisk===systemState.disk && latest.disk");
+            await Until("!latest.volumes || strip.querySelector('[data-device=disk] [data-field=volumes]')?.textContent===latest.volumes");
+            Console.WriteLine("Menu selected "+await Script("[latest.disk,latest.volumes]"));
+        }
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct MonitorInfo {
+        public int size;
+        public RectangleEdges bounds, work;
+        public uint flags;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct RectangleEdges { public int left, top, right, bottom; }
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern uint RegisterWindowMessage(string name);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+
+    static int WorkTop(IntPtr monitor) {
+        var info=new MonitorInfo {size=Marshal.SizeOf(typeof(MonitorInfo))};
+        if(!GetMonitorInfo(monitor,ref info)) throw new InvalidOperationException("Cannot read monitor work area.");
+        return info.work.top;
+    }
+    static async Task CheckWorkArea(Form bar) {
+        await Script("setSystemPage(true);systemPage.querySelector('[data-group=reserve]').click()");
+        await Until("systemState?.reserve===false && systemOptions.querySelector('[data-command=\"reserve:on\"]')");
+        var monitor=MonitorFromWindow(bar.Handle,2);
+        int initial=WorkTop(monitor);
+        var bounds=Screen.FromHandle(bar.Handle).Bounds;
+        using(var app=new Form {Text="SideMeter work area test",Opacity=0.01,ShowInTaskbar=false,
+            StartPosition=FormStartPosition.Manual,Bounds=new Rectangle(bounds.Left+30,initial+30,320,240)}) {
+            app.Show();
+            app.WindowState=FormWindowState.Maximized;
+            await Task.Delay(250);
+            int initialWindowTop=app.Top;
+            await Script("systemOptions.querySelector('[data-command=\"reserve:on\"]').click()");
+            await Until("systemState?.reserve===true");
+            var clock=Stopwatch.StartNew();
+            while(clock.ElapsedMilliseconds<5000 && (WorkTop(monitor)<=initial || WorkTop(monitor)!=bar.Bottom ||
+                  Math.Abs((app.Top-initialWindowTop)-(WorkTop(monitor)-initial))>2)) await Task.Delay(50);
+            int reserved=WorkTop(monitor);
+            bool followed=reserved>initial && reserved==bar.Bottom && Math.Abs((app.Top-initialWindowTop)-(reserved-initial))<=2;
+            Console.WriteLine("Reserve on: monitor {0}, baseline {1}, work top {2}, bar {3}, maximized top {4} -> {5}",
+                bounds,initial,reserved,bar.Bounds,initialWindowTop,app.Top);
+            // Explorer can send TaskbarCreated while it still owns this window's registration.
+            SendMessage(bar.Handle,RegisterWindowMessage("TaskbarCreated"),IntPtr.Zero,IntPtr.Zero);
+            await Task.Delay(250);
+            await Script("systemOptions.querySelector('[data-command=\"reserve:off\"]').click()");
+            await Until("systemState?.reserve===false");
+            var release=Stopwatch.StartNew();
+            while(release.ElapsedMilliseconds<5000 && (WorkTop(monitor)!=initial || app.Top!=initialWindowTop)) await Task.Delay(50);
+            Console.WriteLine("Reserve off: work top {0}, maximized top {1}",WorkTop(monitor),app.Top);
+            if(!followed) throw new Exception("Reserved work area or maximized window did not follow the bar.");
+            if(WorkTop(monitor)!=initial || app.Top!=initialWindowTop) throw new Exception("Floating mode did not release the work area.");
+        }
+    }
     static async Task CheckLanguages(Form bar,bool restart) {
         const string profile="中文 한글 日本語";
         if(restart) {

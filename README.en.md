@@ -4,7 +4,7 @@
 
 SideMeter is a real-time hardware monitor for your second screen on Windows. It shows CPU and GPU usage, memory use, disk activity, and network speeds at the top of the display. The portable app includes an English interface. With **Reserve space at the top** enabled, a maximized browser or document window fits below the monitor bar.
 
-[Download the v1.0.1 portable build and source code](https://github.com/vin-xu/SideMeter/releases) · [Watch demo](#product-demo-51-seconds) · [Requirements](#requirements) · [Build from source](#build-from-source)
+[Download the v1.0.2 portable build and source code](https://github.com/vin-xu/SideMeter/releases/tag/v1.0.2) · [Watch demo](#product-demo-51-seconds) · [Requirements](#requirements) · [Build from source](#build-from-source)
 
 ![SideMeter runs above File Explorer on the right-hand portrait monitor. An inset at the upper left shows CPU, GPU, and memory readings in detail.](docs/en/dual-monitor-desk.webp)
 
@@ -40,7 +40,7 @@ Select **System menu → Theme → Light**. Switching themes keeps your layout, 
 
 ## Requirements
 
-| Component | SideMeter 1.0.1 requirement |
+| Component | SideMeter 1.0.2 requirement |
 | --- | --- |
 | Operating system | Windows 10 version 1809 or later, or Windows 11 |
 | Architecture | x64 |
@@ -54,15 +54,15 @@ English and Chinese users download the same Windows x64 portable package.
 
 | File | Contents |
 | --- | --- |
-| `SideMeter-1.0.1-win-x64.zip` | The portable app, including the executable, interface files, and hardware sensor components |
-| `SideMeter-1.0.1-source.zip` | Source code, build scripts, and tests for this version |
+| `SideMeter-1.0.2-win-x64.zip` | The portable app, including the executable, interface files, and hardware sensor components |
+| `SideMeter-1.0.2-source.zip` | Source code, build scripts, and tests for this version |
 
-1. Open the [releases page](https://github.com/vin-xu/SideMeter/releases). Under **Assets** for v1.0.1, download `SideMeter-1.0.1-win-x64.zip`.
+1. Open the [releases page](https://github.com/vin-xu/SideMeter/releases/tag/v1.0.2). Under **Assets** for v1.0.2, download `SideMeter-1.0.2-win-x64.zip`.
 2. Extract the entire ZIP to the folder where you want to keep SideMeter.
 3. Run `SideMeter.exe`.
 4. To switch the interface to English, click the gear icon on the monitor bar to open the system menu (**系统菜单**), then select **语言 / Language → English**.
 
-To quit the app, choose **System menu → Exit SideMeter**.
+When upgrading, choose **System menu → Exit SideMeter** in the running copy before starting the new version.
 
 ## Display and monitoring settings
 
@@ -70,7 +70,7 @@ To quit the app, choose **System menu → Exit SideMeter**.
 | --- | --- |
 | System menu → Display | Let SideMeter select a secondary display, or pick one from the list by its primary/secondary label and resolution. |
 | System menu → Window | **Reserve space at the top** leaves room for the bar above maximized windows. **Float over windows** overlays the bar on other windows. |
-| System menu → Monitored disk | SideMeter selects the system disk by default. You can choose another disk to monitor. |
+| System menu → Monitored disk | SideMeter selects the system disk by default. You can choose another disk to monitor. If Windows temporarily loses the read/write counters, SideMeter keeps the disk name visible and retries automatically. |
 | System menu → Theme or Language | Switch between light and dark themes, or change the interface language. |
 | Monitor bar → Customize | Use **Layout**, **Metrics**, and **Appearance** to adjust the current layout. |
 | Monitor bar → My profiles | Enter a name and choose **Save as new profile**. You can switch between saved profiles, rename them, or delete several at once. |
@@ -99,7 +99,7 @@ Open **System menu → Settings storage** to see the full path to the active dat
 | --- | --- |
 | Automatic | On first run, SideMeter prefers the `Data\` folder next to the executable. If both locations contain data, it prefers the program folder. If only the user folder contains data, it uses that folder. Starting from a temporary folder or a read-only program folder also uses the user folder. |
 | Program folder | Uses `Data\` next to `SideMeter.exe`. To select this mode manually, run the app from a writable folder outside the temporary directory. |
-| User folder | Defaults to `%APPDATA%\SideMeter`. After an upgrade, if that folder has no settings or WebView data, SideMeter can reuse an existing user data folder from an earlier version. Check **Current folder** for the actual path. |
+| User folder | Stores settings and custom profiles in `%APPDATA%\SideMeter`. Check **Current folder** to see which location is active. |
 
 - **Back up.** Note the active data folder in the app, then quit. Copy `settings.json` and the entire `WebView\` folder. The file stores application settings. The folder contains interface data and custom profiles.
 - **Restore.** Check the storage mode and target folder, then quit. Put the backed-up file and folder back in that location and start SideMeter.
@@ -130,10 +130,11 @@ After a default x64 build, run these commands from the source root.
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\tests\component.ps1
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\tests\disk-sampling.ps1
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\tests\smoke.ps1 -AppDirectory .\build\app
 ```
 
-`component.ps1` checks how the sensor component selects readings. `smoke.ps1` uses a temporary folder to test startup, the system menu, presets, custom profiles, and restoring state after a restart. The interface tests require a Windows desktop session and the WebView2 Runtime.
+`component.ps1` checks how the sensor component selects readings. `disk-sampling.ps1` needs at least one physical disk with Windows performance counters. It verifies read/write sampling and recovery when counters become unavailable. `smoke.ps1` uses a temporary profile to test startup, reserved and floating window modes, the system menu, presets, and profile recovery. The interface tests require a Windows desktop session and the WebView2 Runtime.
 
 ## Troubleshooting
 

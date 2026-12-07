@@ -13,7 +13,7 @@ using Microsoft.Win32.SafeHandles;
 
 [assembly: System.Reflection.AssemblyProduct("SideMeter")]
 [assembly: System.Reflection.AssemblyTitle("SideMeter Hardware Sensors")]
-[assembly: System.Reflection.AssemblyVersion("1.0.1.0")]
+[assembly: System.Reflection.AssemblyVersion("1.0.2.0")]
 
 internal static class Collector {
     [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]

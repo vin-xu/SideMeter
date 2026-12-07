@@ -25,11 +25,10 @@ namespace Neon {
         public string active {get;set;} public string basis {get;set;} public ProfileEntry[] profiles {get;set;}
     }
     static class Program {
-        public const string ProductName="SideMeter 1.0.1";
+        public const string ProductName="SideMeter 1.0.2";
         internal const string RepositoryUrl="https://github.com/vin-xu/SideMeter";
         internal static SettingsStorage Storage=new SettingsStorage(AppDomain.CurrentDomain.BaseDirectory,
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),Path.GetTempPath());
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),Path.GetTempPath());
         public static string Folder;
         [STAThread] static int Main(string[] args) {
             if(args.Length==2 && args[0]=="--probe") {
@@ -42,7 +41,7 @@ namespace Neon {
                 } catch(IOException ex) { Console.Error.WriteLine(ex.Message); return 2; }
                 catch(UnauthorizedAccessException ex) { Console.Error.WriteLine(ex.Message); return 2; }
             }
-            using(var mutex=new Mutex(false,@"Local\SideMeter-1.4"))
+            using(var mutex=new Mutex(false,@"Local\SideMeter"))
             {
                 try { if(!mutex.WaitOne(0)) return 0; } catch(AbandonedMutexException) {}
                 try {
@@ -69,6 +68,7 @@ namespace Neon {
         readonly ContextMenuStrip menu=new ContextMenuStrip();
         readonly CancellationTokenSource stop=new CancellationTokenSource();
         readonly Telemetry sensors;
+        Disk[] listedDisks;
         readonly SensorConnection hardware=new SensorConnection();
         readonly System.Windows.Forms.Timer webStartup=new System.Windows.Forms.Timer{Interval=15000};
         CoreWebView2Controller controller;
@@ -146,7 +146,10 @@ namespace Neon {
         void SelectDisk(string key) {
             settings.Disk=key; sensors.PreferredDisk=key; Save();
         }
-        void SetReserve(bool value) { settings.Reserve=value; Save(); Position(); }
+        void SetReserve(bool value) {
+            if(settings.Reserve==value) dock.InvalidateRegistration();
+            settings.Reserve=value; Save(); Position();
+        }
         void SetTheme(string theme) {
             if(theme!="dark" && theme!="light") return;
             if(settings.Theme!=theme) {settings.Theme=theme;Save();}
@@ -184,11 +187,15 @@ namespace Neon {
                 string key=command.Substring(5);
                 if(key=="" || sensors.Disks.Any(d=>d.Key==key)) SelectDisk(key==""?null:key);
             }
+            SendSystemState();
+        }
+        void SendSystemState() {
+            listedDisks=sensors.Disks;
             view.PostWebMessageAsJson(json.Serialize(new {system=new {
                 language=settings.Language,languages=Language.Names,display=settings.Screen, disk=settings.Disk, reserve=settings.Reserve, theme=settings.Theme,
                 storageMode=Program.Storage.Mode,storageFolder=Program.Folder,
                 displays=Screen.AllScreens.Select(s=>new {key=s.DeviceName,label=DisplayLabel(s)}).ToArray(),
-                disks=sensors.Disks.Select(d=>new {key=d.Key,label=T("磁盘")+" "+d.Number+" · "+d.Name}).ToArray()
+                disks=listedDisks.Select(d=>new {key=d.Key,label=T("磁盘")+" "+d.Number+" · "+d.Name}).ToArray()
             }}));
         }
         void StorageError(Exception error) {
@@ -393,6 +400,13 @@ namespace Neon {
         }
         void Push() {
             if(closing || !ready) return;
+            var current=sensors.Disks;
+            if(listedDisks!=null && current!=listedDisks) {
+                var previous=listedDisks;
+                listedDisks=current;
+                if(current.Length!=previous.Length || current.Where((d,i)=>d.Key!=previous[i].Key || d.Number!=previous[i].Number || d.Name!=previous[i].Name).Any())
+                    TryWeb(SendSystemState);
+            }
             var data=latest==null?new Dictionary<string,object>():new Dictionary<string,object>(latest);
             hardware.Apply(data); Language.LocalizeSample(settings.Language,data);
             TryWeb(()=>view.PostWebMessageAsJson(json.Serialize(new {
@@ -420,12 +434,16 @@ namespace Neon {
             if(dock==null || closing) return;
             if((m.Msg==0x0219 && m.WParam.ToInt32()==7) || (m.Msg==0x0218 && m.WParam.ToInt32()==18))
                 sensors.DevicesChanged();
-            if(m.Msg==dock.TaskbarCreated) { dock.ShellRestarted();QueueLayout(); }
+            if(m.Msg==dock.TaskbarCreated) { dock.InvalidateRegistration();QueueLayout(); }
             if((m.Msg==dock.Message && m.WParam.ToInt32()==1) || m.Msg==0x007e || m.Msg==0x02e0) QueueLayout();
             if(m.Msg==0x0047) { dock.Notify(9); TryWeb(()=>controller.NotifyParentWindowPositionChanged()); }
             if(m.Msg==6) dock.Notify(6);
         }
         protected override void OnResize(EventArgs e) { base.OnResize(e); TryWeb(()=>controller.Bounds=ClientRectangle); }
+        protected override void OnHandleDestroyed(EventArgs e) {
+            if(dock!=null) { dock.Unregister(); dock.InvalidateRegistration(); }
+            base.OnHandleDestroyed(e);
+        }
         bool closedSampler;
         protected override async void OnFormClosing(FormClosingEventArgs e) {
             if(closing && !closedSampler) {e.Cancel=true;return;}
