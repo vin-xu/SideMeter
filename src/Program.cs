@@ -69,6 +69,7 @@ namespace Neon {
         readonly ContextMenuStrip menu=new ContextMenuStrip();
         readonly CancellationTokenSource stop=new CancellationTokenSource();
         readonly Telemetry sensors;
+        Disk[] listedDisks;
         readonly SensorConnection hardware=new SensorConnection();
         readonly System.Windows.Forms.Timer webStartup=new System.Windows.Forms.Timer{Interval=15000};
         CoreWebView2Controller controller;
@@ -184,11 +185,15 @@ namespace Neon {
                 string key=command.Substring(5);
                 if(key=="" || sensors.Disks.Any(d=>d.Key==key)) SelectDisk(key==""?null:key);
             }
+            SendSystemState();
+        }
+        void SendSystemState() {
+            listedDisks=sensors.Disks;
             view.PostWebMessageAsJson(json.Serialize(new {system=new {
                 language=settings.Language,languages=Language.Names,display=settings.Screen, disk=settings.Disk, reserve=settings.Reserve, theme=settings.Theme,
                 storageMode=Program.Storage.Mode,storageFolder=Program.Folder,
                 displays=Screen.AllScreens.Select(s=>new {key=s.DeviceName,label=DisplayLabel(s)}).ToArray(),
-                disks=sensors.Disks.Select(d=>new {key=d.Key,label=T("磁盘")+" "+d.Number+" · "+d.Name}).ToArray()
+                disks=listedDisks.Select(d=>new {key=d.Key,label=T("磁盘")+" "+d.Number+" · "+d.Name}).ToArray()
             }}));
         }
         void StorageError(Exception error) {
@@ -393,6 +398,13 @@ namespace Neon {
         }
         void Push() {
             if(closing || !ready) return;
+            var current=sensors.Disks;
+            if(listedDisks!=null && current!=listedDisks) {
+                var previous=listedDisks;
+                listedDisks=current;
+                if(current.Length!=previous.Length || current.Where((d,i)=>d.Key!=previous[i].Key || d.Number!=previous[i].Number || d.Name!=previous[i].Name).Any())
+                    TryWeb(SendSystemState);
+            }
             var data=latest==null?new Dictionary<string,object>():new Dictionary<string,object>(latest);
             hardware.Apply(data); Language.LocalizeSample(settings.Language,data);
             TryWeb(()=>view.PostWebMessageAsJson(json.Serialize(new {
