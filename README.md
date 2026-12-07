@@ -4,7 +4,7 @@
 
 SideMeter 是一款 Windows 副屏硬件监控工具。它在副屏顶部实时显示 CPU 和 GPU 负载、内存占用、磁盘读写和网速。开启「预留顶部空间」后，副屏上的浏览器或文档窗口即使最大化，也会给监控栏留出位置。
 
-[下载 v1.0.1 便携版与源码](https://github.com/vin-xu/SideMeter/releases) · [观看演示](#产品演示57-秒) · [运行要求](#运行要求) · [从源码构建](#从源码构建)
+[下载 v1.0.2 便携版与源码](https://github.com/vin-xu/SideMeter/releases/tag/v1.0.2) · [观看演示](#产品演示57-秒) · [运行要求](#运行要求) · [从源码构建](#从源码构建)
 
 ![双屏桌面上，SideMeter 位于右侧竖屏顶部，文件资源管理器在下方。左上角放大显示了 CPU、GPU 和内存读数。](docs/dual-monitor-desk.webp)
 
@@ -40,7 +40,7 @@ https://github.com/user-attachments/assets/addb007e-ea0c-4534-a270-5aa6748661a6
 
 ## 运行要求
 
-| 项目 | 1.0.1 版要求 |
+| 项目 | 1.0.2 版要求 |
 | --- | --- |
 | 操作系统 | Windows 10 1809 及以上版本，或 Windows 11 |
 | 发行架构 | x64 |
@@ -54,10 +54,10 @@ https://github.com/user-attachments/assets/addb007e-ea0c-4534-a270-5aa6748661a6
 
 | 文件 | 用途 |
 | --- | --- |
-| `SideMeter-1.0.1-win-x64.zip` | Windows x64 便携包，含可执行文件、界面资源和硬件传感器组件 |
-| `SideMeter-1.0.1-source.zip` | 对应版本的源码、构建脚本和测试脚本 |
+| `SideMeter-1.0.2-win-x64.zip` | Windows x64 便携包，含可执行文件、界面资源和硬件传感器组件 |
+| `SideMeter-1.0.2-source.zip` | 对应版本的源码、构建脚本和测试脚本 |
 
-1. 打开[项目发布页](https://github.com/vin-xu/SideMeter/releases)，在 v1.0.1 的 **Assets** 中下载 `SideMeter-1.0.1-win-x64.zip`。
+1. 打开[项目发布页](https://github.com/vin-xu/SideMeter/releases/tag/v1.0.2)，在 v1.0.2 的 **Assets** 中下载 `SideMeter-1.0.2-win-x64.zip`。
 2. 将便携包完整解压到准备存放 SideMeter 的文件夹。
 3. 双击 `SideMeter.exe` 启动。
 
@@ -69,7 +69,7 @@ https://github.com/user-attachments/assets/addb007e-ea0c-4534-a270-5aa6748661a6
 | --- | --- |
 | 系统菜单 → 显示器 | 自动选择副屏，或按主副屏标识和分辨率从列表中指定显示器。 |
 | 系统菜单 → 窗口 | 「预留顶部空间」为监控栏划出独立工作区，最大化窗口位于其下方。「悬浮显示」将监控栏叠加在其他窗口上方。 |
-| 系统菜单 → 监控硬盘 | 默认自动选择系统盘，也可指定要读取的磁盘。 |
+| 系统菜单 → 监控硬盘 | 默认自动选择系统盘，也可指定要读取的磁盘。Windows 暂时无法提供读写速率时，SideMeter 会保留已识别的盘名并自动重试。 |
 | 系统菜单 → 配色、语言 / Language | 分别设置深浅配色和界面语言。 |
 | 监控栏 → 自定义 | 在「模块布局」「显示指标」「外观」中调整当前布局。 |
 | 监控栏 → 我的方案 | 输入方案名并选择「另存为新方案」。已保存的方案可切换、重命名或批量删除。 |
@@ -129,10 +129,11 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\build.ps1 -Archi
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\tests\component.ps1
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\tests\disk-sampling.ps1
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\tests\smoke.ps1 -AppDirectory .\build\app
 ```
 
-`component.ps1` 检查硬件传感器组件的读数选择逻辑。`smoke.ps1` 在临时目录中验证程序启动、系统菜单、预设与自定义方案、重启恢复等行为。界面测试需要可用的 Windows 桌面和 WebView2 运行时。
+`component.ps1` 检查硬件传感器组件的读数选择逻辑。`disk-sampling.ps1` 需要至少一块提供 Windows 性能计数器的物理磁盘，用于验证读写采集以及计数器失效后的自动恢复。`smoke.ps1` 使用临时配置验证启动、顶部工作区切换、系统菜单、预设和自定义方案的恢复。界面测试需要可用的 Windows 桌面和 WebView2 运行时。
 
 ## 故障排查
 

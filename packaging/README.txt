@@ -1,4 +1,4 @@
-﻿SideMeter 1.0.1 · Windows x64
+﻿SideMeter 1.0.2 · Windows x64
 
 简体中文
 在副屏顶部查看 CPU 和 GPU 负载、内存占用、磁盘读写和网速。

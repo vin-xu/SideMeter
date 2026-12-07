@@ -25,7 +25,7 @@ namespace Neon {
         public string active {get;set;} public string basis {get;set;} public ProfileEntry[] profiles {get;set;}
     }
     static class Program {
-        public const string ProductName="SideMeter 1.0.1";
+        public const string ProductName="SideMeter 1.0.2";
         internal const string RepositoryUrl="https://github.com/vin-xu/SideMeter";
         internal static SettingsStorage Storage=new SettingsStorage(AppDomain.CurrentDomain.BaseDirectory,
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),Path.GetTempPath());
