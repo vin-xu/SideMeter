@@ -28,8 +28,7 @@ namespace Neon {
         public const string ProductName="SideMeter 1.0.1";
         internal const string RepositoryUrl="https://github.com/vin-xu/SideMeter";
         internal static SettingsStorage Storage=new SettingsStorage(AppDomain.CurrentDomain.BaseDirectory,
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),Path.GetTempPath());
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),Path.GetTempPath());
         public static string Folder;
         [STAThread] static int Main(string[] args) {
             if(args.Length==2 && args[0]=="--probe") {
@@ -42,7 +41,7 @@ namespace Neon {
                 } catch(IOException ex) { Console.Error.WriteLine(ex.Message); return 2; }
                 catch(UnauthorizedAccessException ex) { Console.Error.WriteLine(ex.Message); return 2; }
             }
-            using(var mutex=new Mutex(false,@"Local\SideMeter-1.4"))
+            using(var mutex=new Mutex(false,@"Local\SideMeter"))
             {
                 try { if(!mutex.WaitOne(0)) return 0; } catch(AbandonedMutexException) {}
                 try {

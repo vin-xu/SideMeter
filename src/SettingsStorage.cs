@@ -5,20 +5,19 @@ using System.Text;
 
 namespace Neon {
     sealed class SettingsStorage {
-        readonly string app, roaming, legacy, temp;
+        readonly string app, userFolder, temp;
         readonly string appPreference, userPreference;
         internal string Mode { get; private set; }
         internal string Folder { get; private set; }
 
-        internal SettingsStorage(string executableDirectory, string roamingRoot, string localRoot, string tempRoot) {
+        internal SettingsStorage(string executableDirectory, string roamingRoot, string tempRoot) {
             app=Path.GetFullPath(executableDirectory).TrimEnd(Path.DirectorySeparatorChar)+Path.DirectorySeparatorChar;
             temp=Path.GetFullPath(tempRoot).TrimEnd(Path.DirectorySeparatorChar)+Path.DirectorySeparatorChar;
-            roaming=Path.Combine(roamingRoot,"SideMeter");
-            legacy=Path.Combine(localRoot,"SideMeter-1.4");
+            userFolder=Path.Combine(roamingRoot,"SideMeter");
             appPreference=Path.Combine(app,"SideMeter.storage");
             using(var sha=SHA256.Create()) {
                 var id=sha.ComputeHash(Encoding.UTF8.GetBytes(app.ToUpperInvariant()));
-                userPreference=Path.Combine(roaming,"Locations",BitConverter.ToString(id).Replace("-","")+".txt");
+                userPreference=Path.Combine(userFolder,"Locations",BitConverter.ToString(id).Replace("-","")+".txt");
             }
             Mode="auto";
         }
@@ -38,17 +37,15 @@ namespace Neon {
         }
         bool Temporary { get { return app.StartsWith(temp,StringComparison.OrdinalIgnoreCase); } }
         string Portable { get { return Path.Combine(app,"Data"); } }
-        string UserFolder { get { return !HasData(roaming) && HasData(legacy)?legacy:roaming; } }
         internal string Open() {
             var file=File.Exists(userPreference)?userPreference:appPreference;
             Mode=File.Exists(file)?File.ReadAllText(file).Trim():"auto";
             if(!Valid(Mode)) Mode="auto";
-            string user=UserFolder;
-            bool preferPortable=Mode=="portable" || (Mode=="auto" && (HasData(Portable) || !HasData(user)));
+            bool preferPortable=Mode=="portable" || (Mode=="auto" && (HasData(Portable) || !HasData(userFolder)));
             if(preferPortable && !Temporary && Writable(app) && Writable(Portable)) Folder=Portable;
             else {
-                if(!Writable(user)) throw new IOException("Cannot write SideMeter settings: "+user);
-                Folder=user;
+                if(!Writable(userFolder)) throw new IOException("Cannot write SideMeter settings: "+userFolder);
+                Folder=userFolder;
             }
             return Folder;
         }
@@ -56,7 +53,7 @@ namespace Neon {
             if(!Valid(mode)) throw new ArgumentException("Unknown storage mode.");
             if(mode=="portable" && (Temporary || !Writable(app) || !Writable(Portable)))
                 throw new IOException(Portable);
-            if(mode=="user" && !Writable(UserFolder)) throw new IOException(UserFolder);
+            if(mode=="user" && !Writable(userFolder)) throw new IOException(userFolder);
             string file=File.Exists(userPreference) || Temporary || !Writable(app)?userPreference:appPreference;
             Directory.CreateDirectory(Path.GetDirectoryName(file));
             WriteAtomic(file,mode);

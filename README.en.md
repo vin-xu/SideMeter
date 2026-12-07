@@ -62,7 +62,7 @@ English and Chinese users download the same Windows x64 portable package.
 3. Run `SideMeter.exe`.
 4. To switch the interface to English, click the gear icon on the monitor bar to open the system menu (**系统菜单**), then select **语言 / Language → English**.
 
-To quit the app, choose **System menu → Exit SideMeter**.
+When upgrading, choose **System menu → Exit SideMeter** in the running copy before starting the new version.
 
 ## Display and monitoring settings
 
@@ -99,7 +99,7 @@ Open **System menu → Settings storage** to see the full path to the active dat
 | --- | --- |
 | Automatic | On first run, SideMeter prefers the `Data\` folder next to the executable. If both locations contain data, it prefers the program folder. If only the user folder contains data, it uses that folder. Starting from a temporary folder or a read-only program folder also uses the user folder. |
 | Program folder | Uses `Data\` next to `SideMeter.exe`. To select this mode manually, run the app from a writable folder outside the temporary directory. |
-| User folder | Defaults to `%APPDATA%\SideMeter`. After an upgrade, if that folder has no settings or WebView data, SideMeter can reuse an existing user data folder from an earlier version. Check **Current folder** for the actual path. |
+| User folder | Stores settings and custom profiles in `%APPDATA%\SideMeter`. Check **Current folder** to see which location is active. |
 
 - **Back up.** Note the active data folder in the app, then quit. Copy `settings.json` and the entire `WebView\` folder. The file stores application settings. The folder contains interface data and custom profiles.
 - **Restore.** Check the storage mode and target folder, then quit. Put the backed-up file and folder back in that location and start SideMeter.

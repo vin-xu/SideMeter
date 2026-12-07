@@ -27,6 +27,18 @@ try {
     & $compiler /nologo /codepage:65001 /target:exe "/platform:$arch" "/win32manifest:$root\src\app.manifest" "/out:$hostExe" "/reference:$hostDir\Microsoft.Web.WebView2.Core.dll" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll (Join-Path $PSScriptRoot 'UiSmoke.cs')
     if ($LASTEXITCODE) { throw 'Cannot compile UI smoke host.' }
     $copy = Join-Path $hostDir 'SideMeter.exe'
+    $duplicateProfile=Join-Path $work 'duplicate'
+    $running=[Threading.Mutex]::new($false,'Local\SideMeter')
+    $ownsMutex=$false
+    try {
+        try { $ownsMutex=$running.WaitOne(0) } catch [Threading.AbandonedMutexException] { $ownsMutex=$true }
+        Invoke-TestProcess $hostExe @($copy,$duplicateProfile,'duplicate-launch') 10
+        if(Test-Path -LiteralPath $duplicateProfile){throw 'A duplicate launch created a profile.'}
+        Write-Host 'Duplicate launch exited before opening a profile.'
+    } finally {
+        if($ownsMutex){$running.ReleaseMutex()}
+        $running.Dispose()
+    }
     $activation=Join-Path $hostDir 'Activation.exe'
     & $compiler /nologo /codepage:65001 /target:exe "/out:$activation" /reference:System.Web.Extensions.dll (Join-Path $root 'src\SensorPlatform.cs') (Join-Path $root 'src\SensorConnection.cs') (Join-Path $PSScriptRoot 'Activation.cs')
     if($LASTEXITCODE){throw 'Cannot compile activation test.'}
@@ -43,13 +55,13 @@ try {
         $previous=Join-Path $work 'previous'
         [IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path -LiteralPath $PreviousX64Portable).Path,$previous)
         $upgradeRoot=Join-Path $work 'upgrade'
-        $legacyProfile=[IO.Directory]::CreateDirectory((Join-Path $upgradeRoot 'local\SideMeter-1.4')).FullName
-        [IO.File]::WriteAllText((Join-Path $legacyProfile 'settings.json'),'{"Mode":"pro","Reserve":false,"Lightweight":false}')
+        $userProfile=[IO.Directory]::CreateDirectory((Join-Path $upgradeRoot 'roaming\SideMeter')).FullName
+        [IO.File]::WriteAllText((Join-Path $userProfile 'settings.json'),'{"Mode":"pro","Reserve":false,"Lightweight":false}')
         $previousApp=@(Get-ChildItem -LiteralPath $previous -Recurse -File -Filter 'SideMeter.exe')
         if($previousApp.Count -ne 1){throw 'Expected a previous SideMeter x64 portable ZIP.'}
         $previousHost=Join-Path $previousApp[0].DirectoryName 'UiSmoke.exe'
         Copy-Item -LiteralPath $hostExe -Destination $previousHost
-        Invoke-TestProcess $previousHost @($previousApp[0].FullName,$legacyProfile,'previous-save')
+        Invoke-TestProcess $previousHost @($previousApp[0].FullName,$userProfile,'previous-save')
         Invoke-TestProcess $hostExe @($copy,$upgradeRoot,'upgrade')
     }
     Invoke-TestProcess $hostExe @($copy,$profile,'startup')
@@ -61,5 +73,5 @@ try {
         if($preview){ $args2 += [IO.Path]::GetFullPath($preview) } else { $args2 += '' }
     }
     Invoke-TestProcess $hostExe $args2
-    Write-Host 'Fresh install, legacy settings, profile restart and dashboard recovery passed.'
+    Write-Host 'Fresh install, profile restart and dashboard recovery passed.'
 } finally { Remove-TestDirectory $work }

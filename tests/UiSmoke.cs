@@ -30,13 +30,15 @@ internal static class UiSmoke {
         if(args[2]!="previous-save") {
             var storage=program.GetField("Storage",BindingFlags.Static|BindingFlags.NonPublic);
             var isolated=Activator.CreateInstance(storage.FieldType,BindingFlags.Instance|BindingFlags.NonPublic,null,
-                new object[]{Path.Combine(folder,"app"),Path.Combine(folder,"roaming"),Path.Combine(folder,"local"),Path.Combine(folder,"temp")},null);
+                new object[]{Path.Combine(folder,"app"),Path.Combine(folder,"roaming"),Path.Combine(folder,"temp")},null);
             storage.SetValue(null,isolated);
             if(args[2]=="upgrade") {
                 folder=(string)storage.FieldType.GetMethod("Open",BindingFlags.NonPublic|BindingFlags.Instance).Invoke(isolated,null);
                 program.GetField("Folder").SetValue(null,folder);
             }
         }
+        if(args[2]=="duplicate-launch")
+            return (int)app.EntryPoint.Invoke(null,new object[]{new string[0]});
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         var type=app.GetType("Neon.Bar",true);
@@ -91,7 +93,7 @@ internal static class UiSmoke {
                         await Until("currentProfile()?.name==='Upgrade portrait'");
                         await Script("setSystemPage(true)");
                         await Until("systemState && systemState.reserve===false");
-                        Console.WriteLine("Legacy settings and named profile verified.");
+                        Console.WriteLine("Previous-release settings and named profile verified.");
                         status=0;bar.Close();return;
                     }
                     while(GetModuleHandle("NeonMetrics.dll")==IntPtr.Zero && clock.Elapsed.TotalSeconds<30) await Task.Delay(100);
