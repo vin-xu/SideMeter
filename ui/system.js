@@ -64,7 +64,7 @@ function renderSystem() {
     systemOptions.append(path,help);
   } else if(systemGroup==='about') {
     const credit=document.createElement('p');
-    credit.textContent='SideMeter 1.0.2 · Vincent Xu · MIT';
+    credit.textContent='SideMeter 1.0.3 · Vincent Xu · MIT';
     option('官方仓库','repository');
     systemOptions.append(credit);
   } else if(systemGroup==='language') {
@@ -74,7 +74,7 @@ function renderSystem() {
     option('浅色','theme:light',systemState.theme==='light');
   } else if(systemGroup==='reserve') {
     option('预留顶部空间','reserve:on',systemState.reserve);
-    option('悬浮显示','reserve:off',!systemState.reserve);
+    option('独立窗口','reserve:off',!systemState.reserve);
   }
 }
 systemPage.addEventListener('click',e=>{

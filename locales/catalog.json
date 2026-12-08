@@ -67,7 +67,7 @@
   "深色":["Dark","어둡게","ダーク"],
   "浅色":["Light","밝게","ライト"],
   "预留顶部空间":["Reserve space at the top","상단 공간 확보","上部にスペースを確保"],
-  "悬浮显示":["Float over windows","다른 창 위에 표시","ほかのウィンドウに重ねて表示"],
+  "独立窗口":["Independent window","독립 창","独立ウィンドウ"],
   "主读数":["Main readings","주요 수치","主要値"],
   "温度与风扇":["Temperature and fans","온도 및 팬","温度とファン"],
   "辅助读数":["Other readings","보조 수치","補助値"],

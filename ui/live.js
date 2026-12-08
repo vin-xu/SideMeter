@@ -245,12 +245,12 @@ function plot(key) {
 let advancedHeightFrame=0,waitingForSample=false,measureRows=false;
 // Measure after a layout change. Sensor refreshes only update the contents of these rows.
 function measureAdvancedLayout(includeRows=true) {
-  if(!strip.classList.contains('stable-rows')) return;
+  if(windowed || !strip.classList.contains('stable-rows')) return;
   measureRows=measureRows || includeRows;
   if(advancedHeightFrame) return;
   advancedHeightFrame=requestAnimationFrame(()=>{
     advancedHeightFrame=0;
-    if(!strip.classList.contains('stable-rows') || resizeGesture) return;
+    if(windowed || !strip.classList.contains('stable-rows') || resizeGesture) return;
     if(!latest.stamp){waitingForSample=true;return;}
     waitingForSample=false;
     const boxes=measureRows?Array.from(strip.children):[];
@@ -360,11 +360,18 @@ document.addEventListener('click',e=>{
   }
 });
 document.addEventListener('contextmenu',e=>{if(e.target.closest('input')) return;e.preventDefault();setSystemPage(true);});
-let lastHeightPixels;
+let lastHeightPixels,windowed=false;
 let displayWidth=Math.round(screen.width*devicePixelRatio),displayHeight=screen.height;
 let displayAspect=screen.width/screen.height,portraitDisplay=screen.height>screen.width,stripZoom=1;
-function adaptDisplay({width,height,dpi}) {
+function adaptDisplay({width,height,dpi,windowed:nextWindowed=false}) {
   if(!(width>0 && height>0 && dpi>0)) return;
+  if(windowed!==nextWindowed) {
+    windowed=nextWindowed;
+    document.documentElement.classList.toggle('windowed',windowed);
+    lastHeightPixels=undefined;
+    detail.style.removeProperty('height');
+    for(const row of strip.children) row.style.removeProperty('height');
+  }
   displayWidth=width;
   displayAspect=width/height;
   portraitDisplay=height>width;
@@ -373,7 +380,7 @@ function adaptDisplay({width,height,dpi}) {
   requestAnimationFrame(notifyHeight);
 }
 function notifyHeight() {
-  if(resizeGesture) return;
+  if(windowed || resizeGesture) return;
   const rendered=panel.getBoundingClientRect().height;
   viewportBox.style.height=viewportBox.classList.contains('fitted-screen')?rendered+'px':'';
   const height=Math.ceil(rendered*devicePixelRatio);

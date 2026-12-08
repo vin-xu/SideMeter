@@ -44,7 +44,7 @@ internal static class UiSmoke {
         var type=app.GetType("Neon.Bar",true);
         using (var bar = (Form)Activator.CreateInstance(type)) {
             bar.Opacity = 0.01;
-            bar.TopMost = false;
+            if(args[2]!="workarea" && args[2]!="window-restart") bar.TopMost = false;
             bar.Shown += async (s, e) => {
                 try {
                     var clock = Stopwatch.StartNew();
@@ -61,6 +61,18 @@ internal static class UiSmoke {
                     if(args[2]=="workarea") {
                         await CheckWorkArea(bar);
                         await CheckDiskSelection(bar);
+                        await CheckIndependentWindow(bar,folder);
+                        status=0;bar.Close();return;
+                    }
+                    if(args[2]=="window-restart") {
+                        await Until("windowed");
+                        if(bar.WindowState!=FormWindowState.Maximized) throw new Exception("Maximized window state was lost on restart.");
+                        bar.WindowState=FormWindowState.Normal;
+                        var saved=json.Deserialize<int[]>(File.ReadAllText(Path.Combine(folder,"expected-bounds.json")));
+                        var b=bar.Bounds;
+                        if(new[]{b.X,b.Y,b.Width,b.Height}.Where((n,i)=>Math.Abs(n-saved[i])>2).Any())
+                            throw new Exception("Restored bounds mismatch: "+b+" expected "+String.Join(",",saved));
+                        Console.WriteLine("Window monitor, position, size and maximized state survived restart.");
                         status=0;bar.Close();return;
                     }
                     if(args[2]=="startup" || args[2]=="create") {
@@ -93,6 +105,7 @@ internal static class UiSmoke {
                         await Until("currentProfile()?.name==='Upgrade portrait'");
                         await Script("setSystemPage(true)");
                         await Until("systemState && systemState.reserve===false");
+                        if(args[2]=="upgrade") await Until("windowed && !viewportBox.classList.contains('fitted-screen')");
                         Console.WriteLine("Previous-release settings and named profile verified.");
                         status=0;bar.Close();return;
                     }
@@ -224,6 +237,88 @@ internal static class UiSmoke {
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern uint RegisterWindowMessage(string name);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowLong(IntPtr window,int index);
+    [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr window);
+
+    static void CheckWindowStyle(Form bar,bool reserved) {
+        int style=GetWindowLong(bar.Handle,-20);
+        if(bar.TopMost!=reserved || ((style & 0x80)!=0)!=reserved || ((style & 0x40000)!=0)==reserved ||
+           bar.FormBorderStyle!=(reserved?FormBorderStyle.None:FormBorderStyle.Sizable))
+            throw new Exception("Unexpected frame/taskbar style: "+style.ToString("X")+" "+bar.FormBorderStyle);
+    }
+    static async Task CheckIndependentWindow(Form bar,string folder) {
+        await Script("setSystemPage(false);selectProfile('advanced')");
+        await Until("windowed && activeMode==='advanced' && strip.querySelectorAll('.module').length===5");
+        foreach(var screen in Screen.AllScreens) {
+            var work=screen.WorkingArea;
+            bar.Location=new Point(work.Left+35,work.Top+45);
+            await Task.Delay(200);
+            // Crossing to a lower DPI can briefly leave most of a large window on the original screen.
+            bar.Bounds=new Rectangle(work.Left+35,work.Top+45,Math.Min(work.Width-40,520),Math.Min(work.Height-50,400));
+            if(Screen.FromControl(bar).DeviceName!=screen.DeviceName) throw new Exception("Window could not move to "+screen.DeviceName);
+            double scale=GetDpiForWindow(bar.Handle)/96.0;
+            await Until("Math.abs(devicePixelRatio-"+json.Serialize(scale)+")<0.02");
+            foreach(int width in new[]{340,740,1100}) {
+                int pixels=Math.Min(work.Width-40,(int)Math.Round(width*scale));
+                bar.Size=new Size(pixels,Math.Min(work.Height-50,(int)Math.Round(340*scale)));
+                var desired=bar.Bounds;
+                int css=(int)Math.Round(bar.ClientSize.Width/scale);
+                await Until("Math.abs(innerWidth-"+css+")<3 && !viewportBox.classList.contains('fitted-screen')");
+                await Until(@"(()=>{const cards=[...strip.querySelectorAll('.module')],rows=[...strip.children];
+                    return cards.map(c=>c.dataset.device).join()===preferences.order.join() &&
+                        document.documentElement.scrollWidth<=innerWidth+1 && rows.every(r=>!r.style.height) &&
+                        cards.every(c=>c.getBoundingClientRect().right<=innerWidth+1) &&
+                        (innerWidth<490 ? rows.length===5 : innerWidth<660 || rows.length<5);
+                })()");
+                if(width==340) {
+                    await Until("document.scrollingElement.scrollHeight>innerHeight && [...strip.querySelectorAll('.module')].every(c=>c.scrollHeight<=c.clientHeight+2)");
+                    await Script("scrollTo(0,document.scrollingElement.scrollHeight)");
+                    await Until("scrollY>0 && strip.lastElementChild.getBoundingClientRect().bottom<=innerHeight+2");
+                    await Script("scrollTo(0,0)");
+                }
+                await Script("bridge.postMessage('height:999')");
+                await Task.Delay(100);
+                if(bar.Bounds!=desired) throw new Exception("Web content moved or resized the independent window.");
+                Console.WriteLine("Independent window: {0} at {1}%: client {2} CSS px, {3} rows",screen.DeviceName,scale*100,css,await Script("strip.children.length"));
+            }
+        }
+        await CheckWindowScaling();
+        var area=Screen.FromControl(bar).WorkingArea;
+        double dpi=GetDpiForWindow(bar.Handle)/96.0;
+        bar.Bounds=new Rectangle(area.Left+51,area.Top+63,Math.Min(area.Width-65,(int)(620*dpi)),Math.Min(area.Height-77,(int)(370*dpi)));
+        var b=bar.Bounds;
+        File.WriteAllText(Path.Combine(folder,"expected-bounds.json"),json.Serialize(new[]{b.X,b.Y,b.Width,b.Height}));
+        bar.WindowState=FormWindowState.Minimized;
+        bar.WindowState=FormWindowState.Normal;
+        if(bar.Bounds!=b) throw new Exception("Window moved after minimizing and restoring.");
+        bar.WindowState=FormWindowState.Maximized;
+        await Until("windowed && document.documentElement.scrollWidth<=innerWidth+1");
+    }
+    static async Task CheckWindowScaling() {
+        const string withinWidth="[...panel.querySelectorAll('.module,.bar-tools button,#system-page button')].every(e=>{const b=e.getBoundingClientRect();return !b.width || (b.left>=-1 && b.right<=innerWidth+1);}) && document.documentElement.scrollWidth<=innerWidth+1";
+        await Script("preferences.order=['net','disk','ram','gpu','cpu'];preferences.hidden=['ram'];layout(activeMode)");
+        foreach(double scale in new[]{1.0,1.25,1.5,2.0,2.5}) {
+            foreach(var viewport in new[]{new Size(302,210),new Size(650,950),new Size(1400,280)}) {
+                await view.CallDevToolsProtocolMethodAsync("Emulation.setDeviceMetricsOverride",
+                    json.Serialize(new {width=viewport.Width,height=viewport.Height,deviceScaleFactor=scale,mobile=false}));
+                await SettleLayout();
+                var actual=json.Deserialize<double[]>(await Script("[innerWidth,devicePixelRatio]"));
+                if(Math.Abs(actual[0]-viewport.Width)>1 || Math.Abs(actual[1]-scale)>0.01)
+                    throw new Exception("WebView emulation requested "+viewport.Width+" CSS px at "+scale+"x, received "+String.Join(",",actual));
+                foreach(int zoom in new[]{85,100}) {
+                    await Script("preferences.scale="+zoom+";arrangeRows()");
+                    await Until("windowed && stripZoom==="+json.Serialize(zoom/100.0)+" && "+withinWidth+
+                        " && [...strip.querySelectorAll('.module')].map(c=>c.dataset.device).join()==='net,disk,gpu,cpu'"+
+                        (viewport.Width<400?" && strip.children.length===4":viewport.Width>1200?" && strip.children.length===1":" && strip.children.length===2"));
+                }
+                await Script("setSystemPage(true);systemPage.querySelector('[data-group=reserve]').click()");
+                await Until("systemState?.reserve===false && "+withinWidth);
+                await Script("setSystemPage(false)");
+            }
+        }
+        await view.CallDevToolsProtocolMethodAsync("Emulation.clearDeviceMetricsOverride","{}");
+        Console.WriteLine("Window layouts passed at five emulated display scales, two profile sizes and three aspect ratios, with custom card order and visibility.");
+    }
 
     static int WorkTop(IntPtr monitor) {
         var info=new MonitorInfo {size=Marshal.SizeOf(typeof(MonitorInfo))};
@@ -234,6 +329,9 @@ internal static class UiSmoke {
         await Script("setSystemPage(true);systemPage.querySelector('[data-group=reserve]').click()");
         await Until("systemState?.reserve===false && systemOptions.querySelector('[data-command=\"reserve:on\"]')");
         var monitor=MonitorFromWindow(bar.Handle,2);
+        var handle=bar.Handle;
+        var originalBounds=bar.Bounds;
+        CheckWindowStyle(bar,false);
         int initial=WorkTop(monitor);
         var bounds=Screen.FromHandle(bar.Handle).Bounds;
         using(var app=new Form {Text="SideMeter work area test",Opacity=0.01,ShowInTaskbar=false,
@@ -244,6 +342,7 @@ internal static class UiSmoke {
             int initialWindowTop=app.Top;
             await Script("systemOptions.querySelector('[data-command=\"reserve:on\"]').click()");
             await Until("systemState?.reserve===true");
+            CheckWindowStyle(bar,true);
             var clock=Stopwatch.StartNew();
             while(clock.ElapsedMilliseconds<5000 && (WorkTop(monitor)<=initial || WorkTop(monitor)!=bar.Bottom ||
                   Math.Abs((app.Top-initialWindowTop)-(WorkTop(monitor)-initial))>2)) await Task.Delay(50);
@@ -256,6 +355,8 @@ internal static class UiSmoke {
             await Task.Delay(250);
             await Script("systemOptions.querySelector('[data-command=\"reserve:off\"]').click()");
             await Until("systemState?.reserve===false");
+            CheckWindowStyle(bar,false);
+            if(bar.Handle!=handle || bar.Bounds!=originalBounds) throw new Exception("Switching modes lost the WebView parent or original window bounds: "+originalBounds+" -> "+bar.Bounds);
             var release=Stopwatch.StartNew();
             while(release.ElapsedMilliseconds<5000 && (WorkTop(monitor)!=initial || app.Top!=initialWindowTop)) await Task.Delay(50);
             Console.WriteLine("Reserve off: work top {0}, maximized top {1}",WorkTop(monitor),app.Top);

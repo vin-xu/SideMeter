@@ -18,6 +18,7 @@ namespace Neon {
         public string Mode {get;set;} public string Screen {get;set;} public string Disk {get;set;} public bool Reserve {get;set;}
         public string Language {get;set;}
         public string Theme {get;set;}
+        public WindowPlacement Window {get;set;}
         public Settings() { Mode="pro"; Reserve=true; }
     }
     class ProfileEntry { public string id {get;set;} public string name {get;set;} }
@@ -25,7 +26,7 @@ namespace Neon {
         public string active {get;set;} public string basis {get;set;} public ProfileEntry[] profiles {get;set;}
     }
     static class Program {
-        public const string ProductName="SideMeter 1.0.2";
+        public const string ProductName="SideMeter 1.0.3";
         internal const string RepositoryUrl="https://github.com/vin-xu/SideMeter";
         internal static SettingsStorage Storage=new SettingsStorage(AppDomain.CurrentDomain.BaseDirectory,
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),Path.GetTempPath());
@@ -77,6 +78,7 @@ namespace Neon {
         System.Collections.Generic.Dictionary<string,object> latest;
         int height=152;
         bool ready,closing,layoutPending,webFailureQueued;
+        bool changingMode,windowMaximized;
         int webGeneration;
         static bool loaderConfigured;
         public Bar() {
@@ -86,10 +88,13 @@ namespace Neon {
             if(!Language.Valid(settings.Language)) settings.Language="zh-CN";
             if(settings.Theme!="light") settings.Theme="dark";
             sensors=new Telemetry(settings.Disk);
-            Text=Program.ProductName; BackColor=Color.FromArgb(8,12,18); FormBorderStyle=FormBorderStyle.None;
-            AutoScaleMode=AutoScaleMode.None; ShowInTaskbar=false; StartPosition=FormStartPosition.Manual; TopMost=true;
-            var r=Target().Bounds; Bounds=new Rectangle(r.X,r.Y,r.Width,height);
+            Text=Program.ProductName; BackColor=Color.FromArgb(8,12,18);
+            AutoScaleMode=AutoScaleMode.None; StartPosition=FormStartPosition.Manual;
             dock=new Dock(this);
+            ApplyWindowStyle();
+            if(settings.Reserve) {
+                var r=Target().Bounds; Bounds=new Rectangle(r.X,r.Y,r.Width,height);
+            } else RestoreWindow(null);
             SetTheme(settings.Theme);
             webStartup.Tick+=(s,e)=>QueueWebFailure();
             Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
@@ -110,7 +115,37 @@ namespace Neon {
                 ?? all.FirstOrDefault(s=>!s.Primary && s.Bounds.Height>s.Bounds.Width)
                 ?? all.FirstOrDefault(s=>!s.Primary) ?? Screen.PrimaryScreen;
         }
-        protected override bool ShowWithoutActivation { get { return true; } }
+        protected override bool ShowWithoutActivation { get { return settings!=null && settings.Reserve; } }
+        protected override CreateParams CreateParams {
+            get {
+                var cp=base.CreateParams;
+                // Change the taskbar style in place so the WebView keeps its parent HWND.
+                if(settings!=null && settings.Reserve) cp.ExStyle=(cp.ExStyle & ~0x40000) | 0x80;
+                return cp;
+            }
+        }
+        void ApplyWindowStyle() {
+            MinimumSize=Size.Empty;
+            FormBorderStyle=settings.Reserve?FormBorderStyle.None:FormBorderStyle.Sizable;
+            TopMost=settings.Reserve;
+            if(IsHandleCreated) UpdateStyles();
+        }
+        void RememberWindow() {
+            if(settings.Reserve) return;
+            var bounds=WindowState==FormWindowState.Normal?Bounds:RestoreBounds;
+            if(bounds.Width>0 && bounds.Height>0)
+                settings.Window=WindowPlacement.Capture(bounds,windowMaximized);
+        }
+        void RestoreWindow(Screen selected) {
+            var saved=settings.Window;
+            var screen=selected ?? (saved==null?null:Screen.AllScreens.FirstOrDefault(s=>s.DeviceName==saved.Display)) ?? Target();
+            int dpi=WindowPlacement.ScreenDpi(screen);
+            WindowState=FormWindowState.Normal;
+            MinimumSize=WindowPlacement.Minimum(dpi);
+            Bounds=WindowPlacement.Restore(saved,screen,dpi);
+            windowMaximized=saved!=null && saved.Maximized;
+            if(windowMaximized) WindowState=FormWindowState.Maximized;
+        }
         bool saveErrorShown;
         void Save() {
             try {
@@ -137,7 +172,15 @@ namespace Neon {
             item.Checked=id==(profileIndex==null?settings.Mode:profileIndex.active);
         }
         void SelectDisplay(string name) {
-            settings.Screen=name; Save(); dock.Unregister(); Position();
+            settings.Screen=name;
+            if(settings.Reserve) dock.Unregister();
+            else {
+                RememberWindow();
+                changingMode=true;
+                try { RestoreWindow(Target()); } finally { changingMode=false; }
+                RememberWindow();
+            }
+            Save(); Position();
         }
         string DisplayLabel(Screen screen) {
             var bounds=screen.Bounds;
@@ -147,8 +190,23 @@ namespace Neon {
             settings.Disk=key; sensors.PreferredDisk=key; Save();
         }
         void SetReserve(bool value) {
-            if(settings.Reserve==value) dock.InvalidateRegistration();
-            settings.Reserve=value; Save(); Position();
+            if(settings.Reserve==value) {
+                if(value) { dock.InvalidateRegistration(); Position(); }
+                return;
+            }
+            changingMode=true;
+            try {
+                if(!settings.Reserve) RememberWindow();
+                bool visible=Visible;
+                if(visible) Hide();
+                if(settings.Reserve) dock.Unregister();
+                WindowState=FormWindowState.Normal;
+                settings.Reserve=value;
+                ApplyWindowStyle();
+                if(!value) RestoreWindow(null);
+                if(visible) Show();
+            } finally { changingMode=false; }
+            Save(); Position();
         }
         void SetTheme(string theme) {
             if(theme!="dark" && theme!="light") return;
@@ -187,7 +245,7 @@ namespace Neon {
                 string key=command.Substring(5);
                 if(key=="" || sensors.Disks.Any(d=>d.Key==key)) SelectDisk(key==""?null:key);
             }
-            SendSystemState();
+            if(ready) TryWeb(SendSystemState);
         }
         void SendSystemState() {
             listedDisks=sensors.Disks;
@@ -243,8 +301,9 @@ namespace Neon {
                     SelectDisk(disk.Key);});
                 item.Checked=settings.Disk==disk.Key;
             }
-            var reserve=(ToolStripMenuItem)menu.Items.Add(T("为最大化窗口预留顶部空间"),null,(s,e)=>SetReserve(!settings.Reserve));
-            reserve.Checked=settings.Reserve;
+            var window=new ToolStripMenuItem(T("窗口")); menu.Items.Add(window);
+            ((ToolStripMenuItem)window.DropDownItems.Add(T("独立窗口"),null,(s,e)=>SystemCommand("reserve:off"))).Checked=!settings.Reserve;
+            ((ToolStripMenuItem)window.DropDownItems.Add(T("预留顶部空间"),null,(s,e)=>SystemCommand("reserve:on"))).Checked=settings.Reserve;
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(T("官方仓库")+" · Vincent Xu",null,(s,e)=>OpenRepository());
             menu.Items.Add(T("退出")+Program.ProductName,null,(s,e)=>Close());
@@ -343,7 +402,7 @@ namespace Neon {
                 ready=true; Position();
                 view.PostWebMessageAsJson(json.Serialize(new {initialMode=settings.Mode,theme=settings.Theme,showLanguageMenu=showLanguageMenu}));
                 showLanguageMenu=false; Push();
-            } else if(msg.StartsWith("height:")) {
+            } else if(settings.Reserve && msg.StartsWith("height:")) {
                 int value;
                 if(Int32.TryParse(msg.Substring(7),out value) && value>=30 && height!=value) {height=value;Position();}
             }
@@ -415,23 +474,31 @@ namespace Neon {
         }
         string lastScreenMetrics;
         void Position() {
-            if(closing || !IsHandleCreated) return;
-            var screen=Target();
+            if(closing || changingMode || !IsHandleCreated || WindowState==FormWindowState.Minimized) return;
+            var screen=settings.Reserve?Target():Screen.FromControl(this);
             var bounds=screen.Bounds;
             var dpi=Neon.Dock.WindowDpi(this);
             int limit=Math.Max(40,bounds.Height-(int)(80*dpi/96));
             dock.Set(screen,Math.Min(height,limit),settings.Reserve);
             if(!ready || view==null) return;
-            var message=json.Serialize(new {screenMetrics=new {width=bounds.Width,height=bounds.Height,dpi=dpi}});
+            var message=json.Serialize(new {screenMetrics=new {width=bounds.Width,height=bounds.Height,dpi=dpi,windowed=!settings.Reserve}});
             if(message!=lastScreenMetrics) {lastScreenMetrics=message;TryWeb(()=>view.PostWebMessageAsJson(message));}
         }
         void QueueLayout() {
-            if(layoutPending || closing || !IsHandleCreated || dock==null) return;
+            if(layoutPending || closing || changingMode || !IsHandleCreated || dock==null) return;
             layoutPending=true; BeginInvoke((Action)(()=>{layoutPending=false;Position();}));
         }
         protected override void WndProc(ref Message m) {
             base.WndProc(ref m);
             if(dock==null || closing) return;
+            if(m.Msg==0x02e0 && !changingMode && !settings.Reserve) {
+                MinimumSize=WindowPlacement.Minimum((int)(m.WParam.ToInt64() & 0xffff));
+                if(WindowState==FormWindowState.Normal && m.LParam!=IntPtr.Zero) {
+                    var r=(NativeRect)Marshal.PtrToStructure(m.LParam,typeof(NativeRect));
+                    var suggested=Rectangle.FromLTRB(r.left,r.top,r.right,r.bottom);
+                    if(Bounds!=suggested) Bounds=suggested;
+                }
+            }
             if((m.Msg==0x0219 && m.WParam.ToInt32()==7) || (m.Msg==0x0218 && m.WParam.ToInt32()==18))
                 sensors.DevicesChanged();
             if(m.Msg==dock.TaskbarCreated) { dock.InvalidateRegistration();QueueLayout(); }
@@ -439,7 +506,21 @@ namespace Neon {
             if(m.Msg==0x0047) { dock.Notify(9); TryWeb(()=>controller.NotifyParentWindowPositionChanged()); }
             if(m.Msg==6) dock.Notify(6);
         }
-        protected override void OnResize(EventArgs e) { base.OnResize(e); TryWeb(()=>controller.Bounds=ClientRectangle); }
+        [StructLayout(LayoutKind.Sequential)] struct NativeRect { public int left,top,right,bottom; }
+        protected override void OnResize(EventArgs e) {
+            base.OnResize(e);
+            if(!changingMode && settings!=null && !settings.Reserve && WindowState!=FormWindowState.Minimized)
+                windowMaximized=WindowState==FormWindowState.Maximized;
+            TryWeb(()=>controller.Bounds=ClientRectangle);
+        }
+        protected override void OnLocationChanged(EventArgs e) {
+            base.OnLocationChanged(e);
+            if(ready && !settings.Reserve) QueueLayout();
+        }
+        protected override void OnResizeEnd(EventArgs e) {
+            base.OnResizeEnd(e);
+            if(!closing && !changingMode && !settings.Reserve) { RememberWindow(); Save(); }
+        }
         protected override void OnHandleDestroyed(EventArgs e) {
             if(dock!=null) { dock.Unregister(); dock.InvalidateRegistration(); }
             base.OnHandleDestroyed(e);
@@ -447,6 +528,7 @@ namespace Neon {
         bool closedSampler;
         protected override async void OnFormClosing(FormClosingEventArgs e) {
             if(closing && !closedSampler) {e.Cancel=true;return;}
+            if(!closing && !settings.Reserve) { RememberWindow(); Save(); }
             if(!closing && loop!=null && !loop.IsCompleted) {
                 e.Cancel=true;closing=true;stop.Cancel();hardware.Stop();dock.Unregister();tray.Visible=false;
                 await Task.WhenAny(loop,Task.Delay(5000));
