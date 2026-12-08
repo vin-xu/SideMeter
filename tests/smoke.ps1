@@ -46,6 +46,7 @@ try {
     $windowProfile=[IO.Directory]::CreateDirectory((Join-Path $work 'window-profile')).FullName
     [IO.File]::WriteAllText((Join-Path $windowProfile 'settings.json'),'{"Mode":"pro","Reserve":false}')
     Invoke-TestProcess $hostExe @($copy,$windowProfile,'workarea')
+    Invoke-TestProcess $hostExe @($copy,$windowProfile,'window-restart')
     $languageProfile=[IO.Directory]::CreateDirectory((Join-Path $work 'language-profile')).FullName
     Invoke-TestProcess $hostExe @($copy,$languageProfile,'languages')
     Invoke-TestProcess $hostExe @($copy,$languageProfile,'language-restart')

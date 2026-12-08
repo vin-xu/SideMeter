@@ -4,7 +4,7 @@ let resizeGesture=null, lastViewportWidth;
 // readings until the user changes the layout, so the docked work area stays still.
 const liveRowSizes=new ResizeObserver(entries=>{
   for(const {target,contentRect} of entries) {
-    if(target.isConnected && contentRect.height>0 && !resizeGesture &&
+    if(target.isConnected && contentRect.height>0 && !resizeGesture && !windowed &&
        contentRect.height>(parseFloat(target.style.minHeight)||0))
       target.style.minHeight=contentRect.height+'px';
   }
@@ -50,7 +50,7 @@ function arrangeRows() {
   if(!activeMode || strip.hidden) return;
   const cards=Array.from(strip.querySelectorAll('.module'));
   if(!cards.length) return;
-  const singleRow=displayWidth>=1080;
+  const singleRow=!windowed && displayWidth>=1080;
   const viewport=viewportBox.clientWidth;
   if(!viewport) return;
   const minimum=activeMode==='basic'?basicMinimum:normalMinimum;
@@ -64,8 +64,8 @@ function arrangeRows() {
   // The card transform fits one row. Menus should still be readable at the
   // monitor's Windows text scale, even when fitting the cards shrinks the panel.
   const panelScale=singleRow?stripZoom:1;
-  const portraitBoost=portraitDisplay?1+Math.min(1,Math.max(0,(displayWidth-1080)/1080))*.5:1;
-  panel.classList.toggle('large-portrait',portraitDisplay && displayWidth>=2160);
+  const portraitBoost=!windowed && portraitDisplay?1+Math.min(1,Math.max(0,(displayWidth-1080)/1080))*.5:1;
+  panel.classList.toggle('large-portrait',!windowed && portraitDisplay && displayWidth>=2160);
   const menuScale=Math.max(1,panelScale*portraitBoost);
   panel.style.setProperty('--menu-zoom',menuScale/panelScale);
   viewportBox.classList.toggle('fitted-screen',singleRow);
@@ -82,7 +82,7 @@ function arrangeRows() {
   if(!(available>0)) return;
   const gap=parseFloat(style.getPropertyValue('--divider'));
   // Measure in the strip's own CSS pixels, after both Windows DPI and the user's zoom.
-  const preferred=activeMode==='basic'?150:(portraitDisplay && activeMode!=='normal'?242:202);
+  const preferred=windowed?Math.max(...minimums):(activeMode==='basic'?150:(portraitDisplay && activeMode!=='normal'?242:202));
   const columns=Math.max(1,Math.floor((available+gap)/(preferred+gap)));
   const count=singleRow?1:Math.ceil(cards.length/columns);
   if(strip.children.length!==count || !strip.firstElementChild.matches('.module-row')) {
@@ -103,7 +103,7 @@ function arrangeRows() {
   liveRowSizes.disconnect();
   for(const row of strip.children){
     row.style.removeProperty('min-height');
-    if(!strip.classList.contains('stable-rows')) liveRowSizes.observe(row);
+    if(!windowed && !strip.classList.contains('stable-rows')) liveRowSizes.observe(row);
     const members=Array.from(row.querySelectorAll('.module'));
     const cardSpace=available-gap*(members.length-1);
     const floors=members.map(card=>parseFloat(getComputedStyle(card).getPropertyValue('--floor')));

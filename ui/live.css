@@ -187,6 +187,10 @@ body[data-mode="basic"] .net { gap:5px; }
 }
 [data-mode=advanced] .module > * { flex-shrink:0; }
 #drive-detail { overflow-y:auto; scrollbar-width:thin; }
+html.windowed { overflow-y:auto; scrollbar-gutter:stable; }
+.windowed .strip.stable-rows .module-row > .module,.windowed #drive-detail {
+  overflow:visible; scrollbar-gutter:auto;
+}
 .module [data-field], #drive-detail dd { font-variant-numeric:tabular-nums lining-nums; }
 .module:is(.cpu,.gpu,.ram) > header { min-height:max(24px,calc(18 * var(--type-unit) * 1.15 + 4px)); }
 .module:is(.cpu,.gpu,.ram) > .primary { min-height:max(47px,calc(33 * var(--type-unit) + 12px)); }

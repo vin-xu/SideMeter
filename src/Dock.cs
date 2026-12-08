@@ -36,7 +36,7 @@ namespace Neon {
             if(form.IsHandleCreated) { var d=GetData(); SHAppBarMessage(ABM_REMOVE,ref d); }
         }
         public void Set(Screen screen,int height,bool reserve) {
-            if(repositioning) return;
+            if(repositioning || (!reserve && registered==false)) return;
             repositioning=true;
             try {
                 var d=GetData();
@@ -55,7 +55,8 @@ namespace Neon {
                     }
                     Unregister();
                 }
-                if(reserve && registered!=true) {
+                if(!reserve) return;
+                if(registered!=true) {
                     // Explorer can retain our HWND across TaskbarCreated notifications.
                     // ABM_NEW returns FALSE for an already registered window.
                     registered=SHAppBarMessage(ABM_NEW,ref d)!=UIntPtr.Zero;
